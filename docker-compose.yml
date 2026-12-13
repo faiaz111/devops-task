@@ -1,0 +1,38 @@
+# The app alone:            docker compose up -d
+# The app and monitoring:   see .env.example
+
+name: devops-task
+
+services:
+  app:
+    image: hello-devops:local
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-1.0.0-local}
+    ports:
+      - "${APP_HOST_PORT:-8080}:8080"
+    environment:
+      PORT: "8080"
+      APP_ENV: local
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      # Turns on /simulate/error and /simulate/slow, to try the dashboards and alerts.
+      ENABLE_FAULT_ROUTES: "true"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    stop_grace_period: 25s # longer than the 20 s the app gives to in-flight requests
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 192M
+        reservations:
+          memory: 64M
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
