@@ -1,0 +1,12 @@
+[Unit]
+Description=Run the system health check every 5 minutes
+
+[Timer]
+OnCalendar=*:0/5
+# Spread the load when many servers run the same timer.
+RandomizedDelaySec=20
+# Run soon after boot if a run was missed while the server was off.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

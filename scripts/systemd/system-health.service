@@ -1,0 +1,23 @@
+[Unit]
+Description=Check CPU, memory and disk usage
+# Needed only to send webhook messages.
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/system_health.sh --json --quiet --log-file /var/log/system-health/health_log.txt
+# Exit code 1 is a warning about the server and not a failure of this unit.
+# Critical (2) and a broken check (3) still show up in "systemctl --failed".
+SuccessExitStatus=1
+# Optional: HEALTH_WEBHOOK_URL=https://... (make the file readable by root only)
+EnvironmentFile=-/etc/system-health.env
+
+# The script only reads system state, so it gets an unprivileged throwaway user
+# and may write to its own log directory only.
+DynamicUser=yes
+LogsDirectory=system-health
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=yes
+CapabilityBoundingSet=
