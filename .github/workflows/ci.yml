@@ -104,3 +104,20 @@ jobs:
         run: terraform -chdir=terraform test
       - name: Scan for insecure settings (trivy)
         run: docker run --rm -v "$PWD/terraform:/src:ro" "$TRIVY_IMAGE" config --severity HIGH,CRITICAL --exit-code 1 --skip-dirs '**/.terraform' /src
+
+  kubernetes:
+    name: Kubernetes manifests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Validate against the Kubernetes API schemas
+        run: |
+          validate() { docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -ignore-missing-schemas; }
+          kubectl kustomize k8s | validate
+          for environment in staging production; do
+            values="helm/hello-devops/values-$environment.yaml"
+            helm lint --strict helm/hello-devops --values "$values"
+            helm template hello helm/hello-devops --values "$values" | validate
+          done
