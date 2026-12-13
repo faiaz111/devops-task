@@ -1,0 +1,91 @@
+# Unit tests for alerts.yml. Run with: promtool test rules alerts.test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+
+tests:
+  - name: AppDown waits for one minute
+    interval: 15s
+    input_series:
+      - series: up{job="app", instance="app:8080"}
+        values: 1x3 0x20
+    alert_rule_test:
+      - { eval_time: 90s, alertname: AppDown, exp_alerts: [] }
+      - eval_time: 3m
+        alertname: AppDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: app, instance: "app:8080" }
+            exp_annotations:
+              summary: The app does not answer on /metrics
+              action: "Run: docker compose ps app && docker compose logs --tail 50 app"
+
+  - name: HighErrorRate fires when 10% of the requests fail
+    interval: 15s
+    input_series:
+      - series: http_requests_total{path="/", status="200"}
+        values: 0+135x60
+      - series: http_requests_total{path="/", status="500"}
+        values: 0+15x60
+      - series: http_request_errors_total{path="/"}
+        values: 0+15x60
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: 10% of the requests fail
+              action: Open the Application dashboard and look at the error logs panel
+
+  - name: HighErrorRate stays quiet with almost no traffic
+    interval: 15s
+    input_series:
+      - series: http_requests_total{path="/", status="500"}
+        values: 0+1x60
+      - series: http_request_errors_total{path="/"}
+        values: 0+1x60
+    alert_rule_test:
+      - { eval_time: 10m, alertname: HighErrorRate, exp_alerts: [] }
+
+  - name: ContainerMemoryNearLimit ignores containers without a limit
+    interval: 15s
+    input_series:
+      - series: container_memory_working_set_bytes{name="full"}
+        values: 90x60
+      - series: container_spec_memory_limit_bytes{name="full"}
+        values: 100x60
+      - series: container_memory_working_set_bytes{name="unlimited"}
+        values: 90x60
+      - series: container_spec_memory_limit_bytes{name="unlimited"}
+        values: 0x60
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ContainerMemoryNearLimit
+        exp_alerts:
+          - exp_labels: { severity: warning, name: full }
+            exp_annotations:
+              summary: Container full uses 90% of its memory limit
+              action: At 100% the kernel kills it. Look for a leak, or raise the limit
+
+  - name: HostDiskFilling ignores read-only filesystems
+    interval: 1m
+    input_series:
+      - series: node_filesystem_avail_bytes{mountpoint="/"}
+        values: 15x30
+      - series: node_filesystem_size_bytes{mountpoint="/"}
+        values: 100x30
+      - series: node_filesystem_readonly{mountpoint="/"}
+        values: 0x30
+      - series: node_filesystem_avail_bytes{mountpoint="/image"}
+        values: 0x30
+      - series: node_filesystem_size_bytes{mountpoint="/image"}
+        values: 100x30
+      - series: node_filesystem_readonly{mountpoint="/image"}
+        values: 1x30
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HostDiskFilling
+        exp_alerts:
+          - exp_labels: { severity: warning, mountpoint: / }
+            exp_annotations:
+              summary: Disk / is 85% full
+              action: "Run: docker system df, and check /var/log"
