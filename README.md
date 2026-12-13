@@ -26,29 +26,18 @@ grep GRAFANA_ADMIN_PASSWORD .env   # log in at http://localhost:3000 as admin
 ### From commit to production
 
 ```mermaid
-flowchart LR
-  dev[Pull request] --> ci
-
-  subgraph ci [CI: on every pull request]
-    direction TB
-    lint["Lint: ruff, hadolint, shellcheck, actionlint"]
-    test["Unit tests, coverage of at least 90%"]
-    scan["Build image, Trivy scan, deploy and rollback test"]
-    iac["Terraform tests, Kubernetes schemas, monitoring stack test"]
-  end
-
-  ci -->|merge to main| build["Build amd64 + arm64"]
-  build --> ghcr[("GHCR: version tag + commit tag")]
-  ghcr --> sign["Scan again, SBOM, sign with Cosign"]
-  sign -->|OIDC, no stored keys| ssm["AWS SSM: run the deploy document"]
-
-  subgraph aws [AWS, one copy per environment]
-    ssm --> ec2["EC2: deploy.sh starts the new container"]
-    ec2 --> check{"/health OK?"}
-    check -->|no| old["Previous container starts again"]
-    check -->|yes| live[New version serves traffic]
-    live -.->|container logs| cw[CloudWatch Logs]
-  end
+flowchart TB
+  pr[Pull request] --> lint["Lint"] & test["Unit tests<br/>coverage of at least 90%"] & scan["Image build, Trivy scan,<br/>rollback test"] & iac["Terraform, Kubernetes and<br/>monitoring stack tests"]
+  lint & test & scan & iac --> merge["Merge to main<br/>(the same checks run again)"]
+  merge --> build["Build for amd64 and arm64"]
+  build --> ghcr[("GHCR<br/>version tag + commit tag")]
+  ghcr --> sign["Scan again, SBOM,<br/>sign with Cosign"]
+  sign -->|"OIDC, no stored keys"| ssm["AWS SSM runs deploy.sh<br/>staging first, then production"]
+  ssm --> ec2["EC2: start the new container"]
+  ec2 --> check{"/health OK?"}
+  check -->|yes| live[New version serves traffic]
+  check -->|no| old[Previous container starts again]
+  live -.->|container logs| cw[CloudWatch Logs]
 ```
 
 ### Kubernetes
