@@ -1,0 +1,112 @@
+# Deploys one image to one environment. Called by a release, or started by hand:
+#   gh workflow run deploy.yml -f environment=production -f version=1.0.12   (any version)
+#   gh workflow run deploy.yml -f environment=production -f version=previous (quick rollback)
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment: { type: string, required: true }
+      image: { type: string, required: true }
+      version: { type: string, required: true }
+  workflow_dispatch:
+    inputs:
+      environment: { type: choice, options: [staging, production], required: true }
+      version: { type: string, required: true, description: "A published version, or: previous" }
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # AWS accepts the OIDC token of this job only because of this line: the name of the
+    # environment is part of the token, and the trust policy of the role checks it.
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+      packages: read
+    env:
+      REPOSITORY_IMAGE: ghcr.io/${{ github.repository }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      VERSION: ${{ inputs.version }}
+      IMAGE: ${{ inputs.image }}
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Find the image and verify its signature
+        if: inputs.version != 'previous'
+        run: |
+          if [[ -z $IMAGE ]]; then
+            [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$VERSION' is not a version"; exit 1; }
+            digest=$(docker buildx imagetools inspect "$REPOSITORY_IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+            IMAGE="$REPOSITORY_IMAGE@$digest"
+          fi
+          # Only images that the release workflow on main has built, scanned and signed.
+          cosign verify "$IMAGE" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main" > /dev/null
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Log in to AWS with a short-lived token
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Find the instance
+        run: |
+          read -r id ip < <(aws ec2 describe-instances --output text \
+            --filters "Name=tag:Name,Values=hello-devops-$ENVIRONMENT" Name=instance-state-name,Values=running \
+            --query 'Reservations[0].Instances[0].[InstanceId,PublicIpAddress]')
+          [[ $id == i-* ]] || { echo "::error::no running instance for $ENVIRONMENT"; exit 1; }
+          { echo "INSTANCE_ID=$id"; echo "APP_URL=http://$ip"; } >> "$GITHUB_ENV"
+
+      # Runs scripts/deploy.sh on the instance. It checks /health there, and puts the
+      # previous container back when the new one is not healthy.
+      - name: Deploy
+        run: |
+          cat > "$RUNNER_TEMP/run-deploy.sh" <<'SCRIPT'
+          set -euo pipefail
+          command_id=$(aws ssm send-command --document-name "hello-devops-$ENVIRONMENT-deploy" \
+            --instance-ids "$INSTANCE_ID" --parameters "Image=$1" --query Command.CommandId --output text)
+          status=Pending result=
+          for _ in {1..70}; do
+            sleep 5
+            # Right after sending, the invocation may not exist yet.
+            result=$(aws ssm get-command-invocation --command-id "$command_id" --instance-id "$INSTANCE_ID" --output json 2>/dev/null) || continue
+            status=$(jq -r .Status <<<"$result")
+            case $status in Pending | InProgress | Delayed) ;; *) break ;; esac
+          done
+          if [[ -n $result ]]; then jq -r '.StandardOutputContent, .StandardErrorContent' <<<"$result"; fi
+          echo "Result: $status"
+          [[ $status == Success ]]
+          SCRIPT
+          if [[ $VERSION == previous ]]; then target=previous; else target=$IMAGE; fi
+          bash "$RUNNER_TEMP/run-deploy.sh" "$target"
+
+      # The check on the instance does not cover the security group or the public address.
+      - name: Smoke test from outside
+        run: |
+          curl --fail --silent --show-error --max-time 5 --retry 10 --retry-delay 3 --retry-all-errors "$APP_URL/health"
+          body=$(curl --fail --silent --show-error --max-time 5 "$APP_URL/")
+          echo "$body"
+          if [[ $VERSION != previous ]]; then jq --exit-status --arg v "$VERSION" '.version == $v' <<<"$body"; fi
+
+      - name: Roll back when the smoke test fails
+        if: failure() && env.INSTANCE_ID != '' && inputs.version != 'previous'
+        run: |
+          # When deploy.sh has already rolled back, the old version answers and nothing is left to do.
+          running=$(curl --silent --max-time 5 "$APP_URL/" | jq -r .version || true)
+          if [[ -n $running && $running != "$VERSION" ]]; then
+            echo "Version $running is serving again"
+          else
+            bash "$RUNNER_TEMP/run-deploy.sh" previous
+          fi
