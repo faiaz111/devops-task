@@ -2,7 +2,7 @@
 
 # One pinned base for both stages, so that compiled packages always match the
 # Python version and C library they will run with.
-FROM python:3.14.11-alpine3.25@sha256:fc403c2c50f4565c87acd31ec1c134cd3bbd7819a35f3018307515d7ed1f6c86 AS base
+FROM python:3.15.2-alpine3.25@sha256:1142f8d998f17781f98d18136dfa8f0793e30694ef1d495f3b64490b0efc570c AS base
 
 # ---- Stage 1: install the Python packages ----
 FROM base AS builder
