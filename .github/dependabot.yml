@@ -2,7 +2,13 @@
 version: 2
 updates:
   - { package-ecosystem: github-actions, directory: /, schedule: { interval: monthly }, groups: { actions: { patterns: ["*"] } } }
-  - { package-ecosystem: docker, directory: /, schedule: { interval: weekly } }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    ignore:
+      # A new Python version is a decision for people: CI, ruff and the packages must
+      # change together. Patch releases still arrive here.
+      - { dependency-name: python, update-types: ["version-update:semver-major", "version-update:semver-minor"] }
   - { package-ecosystem: docker-compose, directory: /, schedule: { interval: monthly }, groups: { images: { patterns: ["*"] } } }
   - { package-ecosystem: pip, directory: /, schedule: { interval: monthly }, groups: { python: { patterns: ["*"] } } }
   - { package-ecosystem: terraform, directory: /terraform, schedule: { interval: monthly } }
