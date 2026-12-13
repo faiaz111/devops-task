@@ -1,0 +1,116 @@
+// ---- Logs: Docker -> Alloy -> Loki ----
+
+// 1. Ask Docker which containers exist, and keep the list up to date.
+discovery.docker "containers" {
+	host             = "unix:///var/run/docker.sock"
+	refresh_interval = "10s"
+}
+
+// 2. Choose the labels. Docker offers many, and only these two are kept.
+discovery.relabel "containers" {
+	targets = discovery.docker.containers.targets
+
+	// "/devops-task-app-1" -> "devops-task-app-1"
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "container"
+	}
+
+	// The name of the service in the Compose file, such as "app".
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service"
+	}
+}
+
+// 3. Read the output of those containers.
+loki.source.docker "containers" {
+	host       = "unix:///var/run/docker.sock"
+	targets    = discovery.relabel.containers.output
+	forward_to = [loki.process.parse.receiver]
+}
+
+// 4. Take the useful fields out of the app's JSON lines.
+loki.process "parse" {
+	forward_to = [loki.write.local.receiver]
+
+	// On the first start Docker also returns the old logs of containers that have been
+	// running for days. Loki would reject most of them, so do not send them.
+	stage.drop {
+		older_than = "1h"
+	}
+
+	stage.match {
+		selector = "{service=\"app\"}"
+
+		stage.json {
+			expressions = {
+				level    = "",
+				time     = "timestamp",
+				method   = "",
+				path     = "",
+				status   = "",
+				trace_id = "",
+			}
+		}
+
+		// Use the time at which the app wrote the line, not the time it was collected.
+		stage.timestamp {
+			source = "time"
+			format = "RFC3339Nano"
+		}
+
+		// A label: only four possible values, and most searches start with it.
+		stage.labels {
+			values = {level = ""}
+		}
+
+		// Structured metadata: can be filtered on just like a label, but does not create a
+		// separate log stream for every value. trace_id is different for every request.
+		stage.structured_metadata {
+			values = {
+				method   = "",
+				path     = "",
+				status   = "",
+				trace_id = "",
+			}
+		}
+	}
+}
+
+// 5. Send everything to Loki.
+loki.write "local" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}
+
+// ---- Traces: app -> Alloy -> Tempo ----
+
+otelcol.receiver.otlp "app" {
+	http {
+		endpoint = "0.0.0.0:4318"
+	}
+
+	output {
+		traces = [otelcol.processor.batch.traces.input]
+	}
+}
+
+// Sends many spans in one request instead of one by one.
+otelcol.processor.batch "traces" {
+	output {
+		traces = [otelcol.exporter.otlp.tempo.input]
+	}
+}
+
+otelcol.exporter.otlp "tempo" {
+	client {
+		endpoint = "tempo:4317"
+
+		tls {
+			insecure = true // stays inside the internal Docker network
+		}
+	}
+}

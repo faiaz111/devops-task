@@ -1,0 +1,87 @@
+# The reason for every threshold and "for" duration is in the README.
+groups:
+  - name: app
+    rules:
+      - alert: AppDown
+        expr: up{job="app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: The app does not answer on /metrics
+          action: "Run: docker compose ps app && docker compose logs --tail 50 app"
+
+      - alert: HighErrorRate
+        # The second part ignores quiet periods, when one error is already a high percentage.
+        expr: |
+          (
+            sum(rate(http_request_errors_total[5m]))
+              /
+            sum(rate(http_requests_total{path!~"/health|/metrics"}[5m]))
+          ) > 0.05
+          and
+          sum(rate(http_requests_total{path!~"/health|/metrics"}[5m])) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: '{{ $value | humanizePercentage }} of the requests fail'
+          action: Open the Application dashboard and look at the error logs panel
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{path!~"/health|/metrics"}[5m]))
+          ) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The slowest 5% of the requests take longer than {{ $value | humanizeDuration }}'
+          action: Compare with the CPU of the app on the Containers dashboard, then open a slow trace
+
+  - name: host
+    rules:
+      - alert: HostDiskFilling
+        expr: |
+          100 * (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes) > 80
+          and node_filesystem_readonly == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Disk {{ $labels.mountpoint }} is {{ $value | printf "%.0f" }}% full'
+          action: "Run: docker system df, and check /var/log"
+
+      - alert: HostMemoryLow
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'The host uses {{ $value | printf "%.0f" }}% of its memory'
+          action: Find the largest container on the Containers dashboard
+
+  - name: containers
+    rules:
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          100 * container_memory_working_set_bytes{name!=""}
+            / (container_spec_memory_limit_bytes{name!=""} > 0) > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Container {{ $labels.name }} uses {{ $value | printf "%.0f" }}% of its memory limit'
+          action: At 100% the kernel kills it. Look for a leak, or raise the limit
+
+  - name: monitoring
+    rules:
+      - alert: MonitoringTargetDown
+        expr: up{job!="app"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Prometheus cannot scrape {{ $labels.job }}'
+          action: "Other alerts may be missing until this is fixed"
