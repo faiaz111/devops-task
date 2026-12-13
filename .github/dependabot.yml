@@ -1,0 +1,8 @@
+# Everything is pinned, so something has to propose the updates.
+version: 2
+updates:
+  - { package-ecosystem: github-actions, directory: /, schedule: { interval: monthly }, groups: { actions: { patterns: ["*"] } } }
+  - { package-ecosystem: docker, directory: /, schedule: { interval: weekly } }
+  - { package-ecosystem: docker-compose, directory: /, schedule: { interval: monthly }, groups: { images: { patterns: ["*"] } } }
+  - { package-ecosystem: pip, directory: /, schedule: { interval: monthly }, groups: { python: { patterns: ["*"] } } }
+  - { package-ecosystem: terraform, directory: /terraform, schedule: { interval: monthly } }

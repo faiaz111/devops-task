@@ -1,0 +1,133 @@
+# Every merge to main: test, build, scan, sign, then deploy to staging and production.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One release at a time, and never stop one halfway through a deployment.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build and publish
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push the image to GHCR
+      id-token: write # sign the image as this workflow, without a stored key
+    outputs:
+      image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+
+      - name: Choose the version
+        id: version
+        # VERSION holds major.minor and is changed by people. The run number makes every
+        # release unique, so a published version tag never has to be overwritten.
+        run: echo "version=$(cat VERSION).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with: { platforms: arm64 }
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build for amd64 and arm64, and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.version }}
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The scan in CI covered amd64 only. This one covers what was really published.
+      # An image that fails here is never signed, and only signed images are deployed.
+      - name: Scan both published images
+        env:
+          IMAGE_REF: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+        run: |
+          for platform in linux/amd64 linux/arm64; do
+            docker run --rm -v "$RUNNER_TEMP/trivy:/root/.cache" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --quiet --severity CRITICAL --exit-code 1 --platform "$platform" "$IMAGE_REF"
+          done
+
+      - name: List all packages in the image (SBOM)
+        env:
+          IMAGE_REF: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/trivy:/root/.cache" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+            image --quiet --format cyclonedx "$IMAGE_REF" > sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: sbom, path: sbom.cdx.json }
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the image and attach the SBOM
+        env:
+          IMAGE_REF: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "$IMAGE_REF"
+          cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "$IMAGE_REF"
+
+      - name: Summary
+        run: |
+          {
+            echo "### Published ${{ steps.version.outputs.version }}"
+            echo "\`${{ env.IMAGE }}@${{ steps.build.outputs.digest }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # DEPLOY_ENVIRONMENTS is a repository variable, such as "staging,production". While it
+  # is empty, nothing is deployed, so the pipeline also works without an AWS account.
+  staging:
+    name: Staging
+    needs: build
+    if: contains(vars.DEPLOY_ENVIRONMENTS, 'staging')
+    permissions: { contents: read, id-token: write, packages: read }
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+      image: ${{ needs.build.outputs.image }}
+      version: ${{ needs.build.outputs.version }}
+
+  # Waits for staging. Add required reviewers to the GitHub environment "production" to
+  # make it wait for a person too.
+  production:
+    name: Production
+    needs: [build, staging]
+    if: >-
+      !cancelled() && needs.build.result == 'success'
+      && contains(fromJSON('["success", "skipped"]'), needs.staging.result)
+      && contains(vars.DEPLOY_ENVIRONMENTS, 'production')
+    permissions: { contents: read, id-token: write, packages: read }
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      image: ${{ needs.build.outputs.image }}
+      version: ${{ needs.build.outputs.version }}
