@@ -1,0 +1,146 @@
+$ scripts/k8s.sh up
+
+==> Building two versions of the image
+sha256:b5b5669ece37d5dbdbdcc58db7519181803b0b097d1a387a80f831f644b9033d
+sha256:4ae912d259667c5a2dcd4c7f836b9f1b57f1c3547228e482f159bd105f62b677
+
+==> Creating the cluster
+Creating cluster "devops-task" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦   ...
+ ✓ Preparing nodes 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+ • Waiting ≤ 2m0s for control-plane = Ready ⏳  ...
+ ✓ Waiting ≤ 2m0s for control-plane = Ready ⏳
+ • Ready after 15s 💚
+Set kubectl context to "kind-devops-task"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-devops-task
+
+Have a question, bug, or feature request? Let us know! https://kind.sigs.k8s.io/#community 🙂
+daemon set "kube-proxy" successfully rolled out
+Image: "ghcr.io/faiaz111/devops-task:1.0.0" with ID "sha256:b5b5669ece37d5dbdbdcc58db7519181803b0b097d1a387a80f831f644b9033d" not yet present on node "devops-task-control-plane", loading...
+Image: "ghcr.io/faiaz111/devops-task:2.0.0" with ID "sha256:4ae912d259667c5a2dcd4c7f836b9f1b57f1c3547228e482f159bd105f62b677" not yet present on node "devops-task-control-plane", loading...
+
+==> Installing metrics-server, which the autoscaler needs
+serviceaccount/metrics-server created
+clusterrole.rbac.authorization.k8s.io/system:aggregated-metrics-reader created
+clusterrole.rbac.authorization.k8s.io/system:metrics-server created
+rolebinding.rbac.authorization.k8s.io/metrics-server-auth-reader created
+clusterrolebinding.rbac.authorization.k8s.io/metrics-server:system:auth-delegator created
+clusterrolebinding.rbac.authorization.k8s.io/system:metrics-server created
+service/metrics-server created
+deployment.apps/metrics-server created
+apiservice.apiregistration.k8s.io/v1beta1.metrics.k8s.io created
+deployment.apps/metrics-server patched
+
+==> Installing the Traefik Ingress controller
+Release "traefik" does not exist. Installing it now.
+NAME: traefik
+LAST DEPLOYED: Sun Dec 13 15:37:08 2026
+NAMESPACE: traefik
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+traefik with docker.io/traefik:v3.7.19 has been deployed successfully on traefik namespace!
+
+==> Deploying the app
+namespace/hello-devops created
+secret/hello-devops created
+namespace/hello-devops unchanged
+configmap/hello-devops-624dk4mdcb created
+service/hello-devops created
+deployment.apps/hello-devops created
+poddisruptionbudget.policy/hello-devops created
+horizontalpodautoscaler.autoscaling/hello-devops created
+ingress.networking.k8s.io/hello-devops created
+Waiting for deployment "hello-devops" rollout to finish: 0 of 2 updated replicas are available...
+Waiting for deployment "hello-devops" rollout to finish: 1 of 2 updated replicas are available...
+deployment "hello-devops" successfully rolled out
+NAME                                READY   STATUS    RESTARTS   AGE   IP           NODE                        NOMINATED NODE   READINESS GATES
+pod/hello-devops-5847845645-pd2b6   1/1     Running   0          6s    10.244.0.9   devops-task-control-plane   <none>           <none>
+pod/hello-devops-5847845645-vzccg   1/1     Running   0          6s    10.244.0.8   devops-task-control-plane   <none>           <none>
+
+NAME                   TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)   AGE   SELECTOR
+service/hello-devops   ClusterIP   10.96.193.21   <none>        80/TCP    6s    app.kubernetes.io/name=hello-devops
+
+NAME                                     CLASS     HOSTS             ADDRESS   PORTS   AGE
+ingress.networking.k8s.io/hello-devops   traefik   hello.localhost             80      6s
+
+NAME                                               REFERENCE                 TARGETS              MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/hello-devops   Deployment/hello-devops   cpu: <unknown>/70%   2         6         2          6s
+http://hello.localhost:8088/ answers with version 1.0.0
+
+$ scripts/k8s.sh rollout
+
+==> Rolling update from 1.0.0 to 2.0.0, under load
+deployment.apps/hello-devops image updated
+deployment.apps/hello-devops annotated
+Waiting for deployment "hello-devops" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "hello-devops" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "hello-devops" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "hello-devops" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "hello-devops" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "hello-devops" rollout to finish: 1 old replicas are pending termination...
+deployment "hello-devops" successfully rolled out
+Requests during the change, by status code:
+    474 200
+PASS: no failed requests
+http://hello.localhost:8088/ answers with version 2.0.0
+deployment.apps/hello-devops 
+REVISION  CHANGE-CAUSE
+1         <none>
+2         version 2.0.0
+
+
+==> Rollback with kubectl rollout undo, under load
+Warning: resource deployments/hello-devops was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/hello-devops rolled back
+Waiting for deployment "hello-devops" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "hello-devops" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "hello-devops" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "hello-devops" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "hello-devops" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "hello-devops" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "hello-devops" rollout to finish: 1 old replicas are pending termination...
+deployment "hello-devops" successfully rolled out
+Requests during the change, by status code:
+    451 200
+PASS: no failed requests
+http://hello.localhost:8088/ answers with version 1.0.0
+
+$ scripts/k8s.sh broken
+
+==> Deploying an image tag that does not exist
+deployment.apps/hello-devops image updated
+Waiting for deployment "hello-devops" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "hello-devops" rollout to finish: 1 out of 2 new replicas have been updated...
+error: timed out waiting for the condition
+The rollout is stuck, as expected
+NAME                            READY   STATUS             RESTARTS   AGE
+hello-devops-5847845645-8kmzc   1/1     Running            0          35s
+hello-devops-5847845645-bs65v   1/1     Running            0          41s
+hello-devops-c6886cf69-qf6sr    0/1     ImagePullBackOff   0          25s
+
+==> The old pods still answer
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.0"}
+
+==> Rollback
+Warning: resource deployments/hello-devops was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/hello-devops rolled back
+deployment "hello-devops" successfully rolled out
+NAME                            READY   STATUS        RESTARTS   AGE
+hello-devops-5847845645-8kmzc   1/1     Running       0          36s
+hello-devops-5847845645-bs65v   1/1     Running       0          42s
+hello-devops-c6886cf69-qf6sr    0/1     Terminating   0          26s

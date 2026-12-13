@@ -1,0 +1,67 @@
+Plan and apply against moto 5.2.7, a local AWS emulator. This is not a real AWS account.
+The HTTPS-only bucket policy was removed in the emulator after the bootstrap, because moto speaks HTTP only.
+
+$ terraform -chdir=terraform/bootstrap apply
+  + state_bucket = "hello-devops-tfstate-123456789012"
+aws_iam_openid_connect_provider.github[0]: Creation complete after 0s
+aws_s3_bucket.state: Creation complete after 0s
+aws_s3_bucket_public_access_block.state: Creation complete after 0s
+aws_s3_bucket_policy.state: Creation complete after 0s
+aws_s3_bucket_versioning.state: Creation complete after 2s
+aws_s3_bucket_lifecycle_configuration.state: Creation complete after 55s
+Apply complete! Resources: 6 added, 0 changed, 0 destroyed.
+state_bucket = "hello-devops-tfstate-123456789012"
+
+$ terraform plan -var-file=envs/staging.tfvars
+  # aws_cloudwatch_log_group.app will be created
+  # aws_iam_instance_profile.app will be created
+  # aws_iam_role.deploy will be created
+  # aws_iam_role.instance will be created
+  # aws_iam_role_policy.deploy will be created
+  # aws_iam_role_policy.instance will be created
+  # aws_instance.app will be created
+  # aws_security_group.app will be created
+  # aws_ssm_document.deploy will be created
+  # aws_vpc_security_group_egress_rule.https will be created
+  # aws_vpc_security_group_ingress_rule.http["0.0.0.0/0"] will be created
+Plan: 11 to add, 0 to change, 0 to destroy.
+$ terraform apply
+aws_ssm_document.deploy: Creation complete after 0s
+aws_security_group.app: Creation complete after 0s
+aws_vpc_security_group_ingress_rule.http["0.0.0.0/0"]: Creation complete after 0s
+aws_vpc_security_group_egress_rule.https: Creation complete after 0s
+aws_iam_role.deploy: Creation complete after 1s
+aws_cloudwatch_log_group.app: Creation complete after 1s
+aws_iam_role.instance: Creation complete after 1s
+aws_iam_role_policy.instance: Creation complete after 0s
+aws_iam_instance_profile.app: Creation complete after 5s
+aws_instance.app: Creation complete after 10s
+aws_iam_role_policy.deploy: Creation complete after 0s
+Apply complete! Resources: 11 added, 0 changed, 0 destroyed.
+
+$ terraform plan -var-file=envs/production.tfvars
+  # aws_cloudwatch_log_group.app will be created
+  # aws_iam_instance_profile.app will be created
+  # aws_iam_role.deploy will be created
+  # aws_iam_role.instance will be created
+  # aws_iam_role_policy.deploy will be created
+  # aws_iam_role_policy.instance will be created
+  # aws_instance.app will be created
+  # aws_security_group.app will be created
+  # aws_ssm_document.deploy will be created
+  # aws_vpc_security_group_egress_rule.https will be created
+  # aws_vpc_security_group_ingress_rule.http["0.0.0.0/0"] will be created
+Plan: 11 to add, 0 to change, 0 to destroy.
+$ terraform apply
+aws_cloudwatch_log_group.app: Creation complete after 0s
+aws_iam_role.instance: Creation complete after 0s
+aws_iam_role.deploy: Creation complete after 0s
+aws_ssm_document.deploy: Creation complete after 0s
+aws_iam_role_policy.instance: Creation complete after 0s
+aws_security_group.app: Creation complete after 0s
+aws_vpc_security_group_egress_rule.https: Creation complete after 0s
+aws_vpc_security_group_ingress_rule.http["0.0.0.0/0"]: Creation complete after 0s
+aws_iam_instance_profile.app: Creation complete after 5s
+aws_instance.app: Creation complete after 10s
+aws_iam_role_policy.deploy: Creation complete after 0s
+Apply complete! Resources: 11 added, 0 changed, 0 destroyed.
