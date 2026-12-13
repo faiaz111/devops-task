@@ -1,0 +1,4 @@
+key          = "hello-devops/staging.tfstate"
+region       = "ap-southeast-1"
+encrypt      = true
+use_lockfile = true # state locking inside S3, without a DynamoDB table
