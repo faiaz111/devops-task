@@ -1,0 +1,12 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: devops-task
+# One node on purpose. Each extra node uses many inotify instances, and with the usual
+# Linux limit of 128 the kube-proxy of a second or third node may not start.
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # The Ingress controller listens on node port 30080: http://hello.localhost:8088
+      - containerPort: 30080
+        hostPort: 8088
+        listenAddress: 127.0.0.1
