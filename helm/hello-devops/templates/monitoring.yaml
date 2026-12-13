@@ -1,0 +1,45 @@
+{{- if .Values.monitoring.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "app.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "app.selector" . | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      authorization:
+        credentials:
+          name: {{ .Values.existingSecret }}
+          key: METRICS_TOKEN
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "app.labels" . | nindent 4 }}
+spec:
+  groups:
+    - name: {{ .Release.Name }}
+      rules:
+        - alert: HighErrorRate
+          expr: |
+            sum(rate(http_request_errors_total{service={{ .Release.Name | quote }}}[5m]))
+              / sum(rate(http_requests_total{service={{ .Release.Name | quote }}, path!~"/health|/metrics"}[5m])) > 0.05
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: More than 5% of the requests to {{ .Release.Name }} fail
+        - alert: TooFewReplicas
+          expr: |
+            kube_deployment_status_replicas_available{namespace={{ .Release.Namespace | quote }}, deployment={{ .Release.Name | quote }}} < 2
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: Fewer than 2 pods of {{ .Release.Name }} are available
+{{- end }}

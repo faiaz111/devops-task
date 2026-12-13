@@ -1,0 +1,6 @@
+config:
+  APP_ENV: staging
+  LOG_LEVEL: DEBUG
+
+ingress:
+  host: hello.staging.example.com

@@ -1,0 +1,27 @@
+# Values for the kube-prometheus-stack Helm chart, sized for a local cluster.
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    # Also use ServiceMonitors and rules that other Helm releases create.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 400Mi
+
+grafana:
+  admin:
+    existingSecret: grafana-admin # created by scripts/k8s.sh with a random password
+    userKey: user
+    passwordKey: password
+
+# kind runs these inside the node and does not expose their metrics.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false

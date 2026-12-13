@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hello-devops
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: hello.localhost
+      http:
+        paths:
+          # Exact paths, so /metrics stays inside the cluster.
+          - path: /
+            pathType: Exact
+            backend: &app
+              service:
+                name: hello-devops
+                port:
+                  name: http
+          - path: /health
+            pathType: Exact
+            backend: *app

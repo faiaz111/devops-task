@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hello-devops
+  labels:
+    app.kubernetes.io/name: hello-devops
+spec:
+  replicas: 2 # the starting point. From then on the HorizontalPodAutoscaler decides
+  revisionHistoryLimit: 5 # how many versions "kubectl rollout undo" can go back to
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1 # start one new pod first
+      maxUnavailable: 0 # and remove an old one only when the new one is ready
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hello-devops
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hello-devops
+    spec:
+      automountServiceAccountToken: false # the app never talks to the Kubernetes API
+      terminationGracePeriodSeconds: 30 # 5 s preStop + at most 20 s for open requests
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      # Prefer different nodes, so that losing one node does not take down every pod.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: hello-devops
+      containers:
+        - name: app
+          image: ghcr.io/faiaz111/devops-task # the tag is set in kustomization.yaml
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: hello-devops
+          env:
+            - name: METRICS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hello-devops # not in Git. See "Secrets" in the README
+                  key: METRICS_TOKEN
+          resources:
+            requests: # reserved for the pod, and the base for the autoscaler's percentage
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+          # Not ready: receives no traffic, but keeps running.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
+          # Not alive: the container is restarted. Slower than readiness on purpose,
+          # so that a short problem does not cause restarts.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              # Keep serving while the cluster removes this pod from its load balancers.
+              # Without this pause, some requests would reach a pod that has stopped.
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
