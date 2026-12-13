@@ -1,0 +1,24 @@
+# Secrets and local settings
+.env
+*.pem
+*.key
+
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+
+# Terraform: state can contain secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+
+# Health script output
+health_log.txt*
+
+# Created by scripts/k8s.sh
+.kubeconfig
