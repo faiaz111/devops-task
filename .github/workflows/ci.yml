@@ -31,6 +31,8 @@ jobs:
         run: ruff check --output-format github . && ruff format --check .
       - name: Dockerfile (hadolint)
         run: docker run --rm -i hadolint/hadolint:v2.16.1-alpine < Dockerfile
+      - name: Shell scripts (shellcheck)
+        run: git ls-files -z '*.sh' | xargs -0 docker run --rm -v "$PWD:/mnt:ro" koalaman/shellcheck:v0.12.0
       - name: Workflows (actionlint)
         run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color
 
@@ -79,3 +81,5 @@ jobs:
           # First the full picture for people, then the gate.
           { echo '### Image scan'; echo '```'; trivy --severity HIGH,CRITICAL; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           trivy --severity CRITICAL --exit-code 1
+      - name: Deploy a good, a broken and a previous version with deploy.sh
+        run: tests/test_deploy.sh hello-devops:ci
