@@ -1,0 +1,5 @@
+# Ignore everything, then allow only what the image needs.
+*
+!app/
+!requirements.txt
+**/__pycache__/
