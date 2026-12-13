@@ -1,0 +1,10 @@
+# During a node drain, at least one pod must keep running.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hello-devops
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: hello-devops

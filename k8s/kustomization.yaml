@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: hello-devops
+
+resources:
+  - namespace.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - hpa.yaml
+  - pdb.yaml
+
+# Kustomize adds a hash of the content to the name of this ConfigMap. A changed value
+# therefore changes the Deployment too, and starts a normal rolling update.
+configMapGenerator:
+  - name: hello-devops
+    literals:
+      - PORT=8080
+      - LOG_LEVEL=INFO
+      - APP_ENV=kubernetes
+
+images:
+  - name: ghcr.io/faiaz111/devops-task
+    newTag: 1.0.1

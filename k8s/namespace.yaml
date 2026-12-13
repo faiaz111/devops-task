@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hello-devops
+  labels:
+    # The API server rejects any pod here that runs as root, adds privileges, etc.
+    pod-security.kubernetes.io/enforce: restricted
