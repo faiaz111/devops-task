@@ -121,3 +121,24 @@ jobs:
             helm lint --strict helm/hello-devops --values "$values"
             helm template hello helm/hello-devops --values "$values" | validate
           done
+
+  monitoring:
+    name: Monitoring stack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Unit tests of the alert rules
+        run: |
+          docker run --rm -v "$PWD/monitoring/prometheus:/etc/prometheus:ro" --entrypoint promtool \
+            prom/prometheus:v3.17.0 test rules /etc/prometheus/alerts.test.yml
+      - name: Start everything
+        run: |
+          sed "s|^GRAFANA_ADMIN_PASSWORD=.*|GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 16)|" .env.example > .env
+          docker compose up --detach --build --wait --wait-timeout 180
+      - name: Check metrics, logs, traces and dashboards
+        run: scripts/check-stack.sh
+      - name: Container logs
+        if: failure()
+        run: docker compose ps --all; docker compose logs --tail 50
