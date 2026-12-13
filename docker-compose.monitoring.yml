@@ -1,0 +1,191 @@
+# Monitoring for the app in docker-compose.yml. Use both files together: see .env.example.
+#
+#   metrics   app, node-exporter, cadvisor  <-- scraped by --  prometheus  -> alertmanager
+#   logs      all containers  -> alloy -> loki
+#   traces    app -> alloy -> tempo
+#   all of it is shown in grafana, the only service here with a port on the host
+
+services:
+  app:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+    networks: [default, monitoring]
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=5GB # whichever limit is reached first
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks: [monitoring]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    deploy: { resources: { limits: { cpus: "1", memory: 1G } } }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address= # a single instance, so no cluster port
+    volumes:
+      - ./monitoring/alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    secrets: [alert_webhook_url]
+    networks: [monitoring, default] # "default" lets it reach Slack. No port is published
+    restart: unless-stopped
+    deploy: { resources: { limits: { cpus: "0.25", memory: 128M } } }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  loki:
+    image: grafana/loki:3.7.11
+    command: -config.file=/etc/loki/loki.yml
+    volumes:
+      - ./monitoring/loki:/etc/loki:ro
+      - loki-data:/loki
+    networks: [monitoring]
+    restart: unless-stopped
+    deploy: { resources: { limits: { cpus: "1", memory: 512M } } }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  tempo:
+    image: grafana/tempo:3.1.2
+    command: -config.file=/etc/tempo/tempo.yml
+    volumes:
+      - ./monitoring/tempo:/etc/tempo:ro
+      - tempo-data:/var/tempo
+    networks: [monitoring]
+    restart: unless-stopped
+    deploy: { resources: { limits: { cpus: "1", memory: 1G } } }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  alloy:
+    image: grafana/alloy:v1.22.1
+    command: run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/data /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy:/etc/alloy:ro
+      - alloy-data:/data
+      # To find containers and read their logs. Access to this socket is equal to root on
+      # the host, even with :ro. See "Host access" in the README.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [monitoring]
+    restart: unless-stopped
+    deploy: { resources: { limits: { cpus: "0.50", memory: 512M } } }
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host/root
+      - --path.udev.data=/host/root/run/udev/data
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.diskstats
+      - --collector.filesystem
+      - --collector.loadavg
+      - --collector.meminfo
+      - --collector.netdev
+      - --collector.stat
+      - --collector.uname
+      - --no-collector.netdev.netlink # read the file mounted below, not this container's network
+      - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|efivarfs|erofs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rootfs|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tmpfs|tracefs)$$
+      # The same disk mounted again, by Docker, Kubernetes or WSL.
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|mnt/wslg|usr/lib/wsl|var/lib/(docker|kubelet))($$|/)
+      - --collector.netdev.device-exclude=^(lo|veth.*|br-.*|docker.*|cni.*|flannel.*)$$
+    volumes:
+      # Single files instead of all of /proc, so no process information is exposed.
+      - /proc/stat:/host/proc/stat:ro
+      - /proc/meminfo:/host/proc/meminfo:ro
+      - /proc/loadavg:/host/proc/loadavg:ro
+      - /proc/diskstats:/host/proc/diskstats:ro
+      - /proc/cpuinfo:/host/proc/cpuinfo:ro
+      # /proc/net shows the network of the process that reads it. Process 1 of the host
+      # sees the host's network cards, so use its view.
+      - /proc/1/net:/host/proc/net:ro
+      - /proc/1/mountinfo:/host/proc/1/mountinfo:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro # to ask each filesystem how full it is
+    networks: [monitoring]
+    restart: unless-stopped
+    deploy: { resources: { limits: { cpus: "0.25", memory: 64M } } }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.61.1
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=10s
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.service,com.docker.compose.project
+      - --disable_metrics=advtcp,cpu_topology,cpuset,hugetlb,memory_numa,percpu,process,referenced_memory,resctrl,sched,tcp,udp
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro # Docker and containerd sockets: container names and labels
+      - /sys:/sys:ro # cgroups: CPU and memory of each container
+      - /var/lib/docker:/var/lib/docker:ro # size of container filesystems
+    networks: [monitoring]
+    restart: unless-stopped
+    deploy: { resources: { limits: { cpus: "0.50", memory: 256M } } }
+    security_opt: ["no-new-privileges:true"]
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    ports:
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env (see .env.example)}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/application.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks: [monitoring, default] # published ports do not work on an internal network
+    depends_on:
+      prometheus: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+    deploy: { resources: { limits: { cpus: "1", memory: 1G } } } # 512M was not enough
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  monitoring:
+    internal: true # no route to the internet or the host's network
+
+volumes:
+  prometheus-data:
+  alertmanager-data:
+  loki-data:
+  tempo-data:
+  alloy-data:
+  grafana-data:
+
+secrets:
+  alert_webhook_url:
+    environment: ALERT_WEBHOOK_URL
