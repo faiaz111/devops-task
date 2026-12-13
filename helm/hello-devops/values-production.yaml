@@ -1,0 +1,21 @@
+config:
+  APP_ENV: production
+
+autoscaling:
+  minReplicas: 3 # one per availability zone
+  maxReplicas: 12
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 256Mi
+
+ingress:
+  host: hello.example.com
+  tlsSecret: hello-tls
+
+monitoring:
+  enabled: true

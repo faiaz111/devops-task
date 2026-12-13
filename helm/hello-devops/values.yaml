@@ -1,0 +1,34 @@
+# Defaults. values-staging.yaml and values-production.yaml contain only the differences.
+image:
+  repository: ghcr.io/faiaz111/devops-task
+  tag: "" # empty means appVersion from Chart.yaml
+
+config:
+  APP_ENV: local
+  LOG_LEVEL: INFO
+
+# Name of a Secret with the key METRICS_TOKEN. It must exist before the installation.
+existingSecret: hello-devops
+
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 4
+  targetCpuPercent: 70
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    cpu: 500m
+    memory: 192Mi
+
+ingress:
+  className: traefik
+  host: hello.localhost
+  tlsSecret: "" # set this to turn on HTTPS
+  annotations: {}
+
+# Needs the Prometheus Operator (kube-prometheus-stack).
+monitoring:
+  enabled: false
