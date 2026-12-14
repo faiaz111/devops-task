@@ -271,7 +271,7 @@ The server has no SSH. For a shell: `aws ssm start-session --target <instance id
 | Deployment by the pipeline, manual rollback, a chosen version | On the real staging server: [deployment](https://github.com/faiaz111/devops-task/actions/runs/49249033514), [rollback](https://github.com/faiaz111/devops-task/actions/runs/49249923251) |
 | Automatic rollback | On the real staging server, with an image for the wrong CPU that was sent to the SSM document by hand. Also in CI, with real containers: [test](tests/test_deploy.sh) |
 | Build, scan, signature, publishing | Real runs: [Release workflow](https://github.com/faiaz111/devops-task/actions/workflows/release.yml) |
-| Production | The same Terraform code as staging, with its own [settings](terraform/envs/production.tfvars). `terraform test` checks those settings in CI. It was not applied to a real account |
+| Production | The same Terraform code as staging, with its own [settings](terraform/envs/production.tfvars). In CI, `terraform test` checks that it gets its own log group and 30-day retention. It was not applied to a real account |
 | **Not tested** | The rollback that the pipeline starts when a version is healthy on the server but cannot be reached from outside |
 
 The staging server does not run permanently, to save money.
