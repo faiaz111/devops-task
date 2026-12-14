@@ -1,0 +1,120 @@
+Staging on a real AWS account, 14 December 2026
+================================================
+Terraform 1.17.3, region ap-southeast-1. Changed in this file: the account number is
+123456789012, the address of the server is 203.0.113.10, and some lines are left out.
+The full plan is in aws-staging-plan.txt.
+
+
+1. terraform apply, and the first answer of the app
+---------------------------------------------------
+aws_cloudwatch_log_group.app: Creating...
+aws_security_group.app: Creating...
+aws_iam_role.instance: Creating...
+aws_ssm_document.deploy: Creating...
+aws_iam_role.deploy: Creating...
+aws_cloudwatch_log_group.app: Creation complete after 1s [id=/hello-devops/staging]
+aws_ssm_document.deploy: Creation complete after 1s [id=hello-devops-staging-deploy]
+aws_iam_role.deploy: Creation complete after 2s [id=hello-devops-staging-deploy]
+aws_iam_role.instance: Creation complete after 2s [id=hello-devops-staging-instance]
+aws_iam_role_policy.instance: Creating...
+aws_iam_instance_profile.app: Creating...
+aws_security_group.app: Creation complete after 2s [id=sg-0a07b74d04f23e11e]
+aws_vpc_security_group_egress_rule.https: Creating...
+aws_vpc_security_group_ingress_rule.http["0.0.0.0/0"]: Creating...
+aws_vpc_security_group_ingress_rule.http["0.0.0.0/0"]: Creation complete after 0s [id=sgr-0a54c9fd22910cabb]
+aws_iam_role_policy.instance: Creation complete after 1s [id=hello-devops-staging-instance:logs-and-ssm]
+aws_vpc_security_group_egress_rule.https: Creation complete after 0s [id=sgr-0be4f5522268e7150]
+aws_iam_instance_profile.app: Creation complete after 8s [id=hello-devops-staging-instance]
+aws_instance.app: Creating...
+aws_instance.app: Still creating... [00m10s elapsed]
+aws_instance.app: Creation complete after 14s [id=i-018484d0aed73937e]
+aws_iam_role_policy.deploy: Creating...
+aws_iam_role_policy.deploy: Creation complete after 1s [id=hello-devops-staging-deploy:run-deploy-document]
+
+Apply complete! Resources: 11 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+app_url = "http://203.0.113.10"
+instance_id = "i-018484d0aed73937e"
+log_group = "/hello-devops/staging"
+{"status":"healthy"}
+waited 71 s after apply
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.1"}
+/metrics without token: 401
+
+
+2. The server, checked through SSM
+----------------------------------
+$ cloud-init status
+status: done
+ghcr.io/faiaz111/devops-task:1.0.1 Up 35 seconds (healthy)
+user=10001:10001 readonly=true log=awslogs
+
+Request for an IMDSv2 token, which is the way to the credentials of the server:
+  from inside the container: no answer, timed out (hop limit 1)
+  from the server itself:    token received
+
+First run of the system-health timer:
+{"timestamp":"2026-12-14T08:35:29Z","host":"ip-172-31-3-251.ap-southeast-1.compute.internal","status":"healthy","cpu_percent":0,"mem_percent":43,"load":[0.08,0.20,0.09],"disks":[{"mount":"/","used_percent":23},{"mount":"/boot/efi","used_percent":14}],"top_processes":[{"pid":6144,"user":"root","mem_percent":9.3,"command":"dockerd"},{"pid":16908,"user":"10001","mem_percent":5.6,"command":"python"},{"pid":5304,"user":"root","mem_percent":4.8,"command":"containerd"},{"pid":28227,"user":"root","mem_percent":2.3,"command":"ssm-document-wo"},{"pid":2074,"user":"root","mem_percent":2.1,"command":"ssm-agent-worke"}],"alerts":[]}
+
+CloudWatch Logs:
+2026-12-14T08:32:29 {"timestamp": "2026-12-14T08:32:29.847+00:00", "level": "info", "logger": "app", "message": "application started", "environment": "staging", "version": "1.0.1"}
+2026-12-14T08:32:34 {"timestamp": "2026-12-14T08:32:34.814+00:00", "level": "debug", "logger": "app", "message": "request handled", "environment": "staging", "version": "1.0.1", "method": "GET", "path": "/metrics", "status": 401, "duration_ms": 0.89}
+
+terraform plan afterwards:
+No changes. Your infrastructure matches the configuration.
+
+
+3. Deployment by the pipeline
+-----------------------------
+https://github.com/faiaz111/devops-task/actions/runs/49249033514
+09:00:14 pulling ghcr.io/faiaz111/devops-task@sha256:ba42c0bc9482d8bee76b326d2e6948f7a8c397e634c8e36210060733f6af2c7e
+09:00:19 stopping ghcr.io/faiaz111/devops-task:1.0.1
+09:00:19 starting ghcr.io/faiaz111/devops-task@sha256:ba42c0bc9482d8bee76b326d2e6948f7a8c397e634c8e36210060733f6af2c7e
+09:00:21 deployed ghcr.io/faiaz111/devops-task@sha256:ba42c0bc9482d8bee76b326d2e6948f7a8c397e634c8e36210060733f6af2c7e
+Result: Success
+{"status":"healthy"}{"message":"Hello from DevOps Task!","status":"running","version":"1.0.6"}
+
+The version that answered, asked about four times per second from outside:
+1797238615.072 1.0.1
+1797238819.475 (no answer)
+1797238821.533 1.0.6
+
+
+4. Rollback
+-----------
+=== manual rollback: version=previous
+success 23 s https://github.com/faiaz111/devops-task/actions/runs/49249923251
+09:02:13 stopping ghcr.io/faiaz111/devops-task@sha256:ba42c0bc9482d8bee76b326d2e6948f7a8c397e634c8e36210060733f6af2c7e
+09:02:14 starting ghcr.io/faiaz111/devops-task:1.0.1
+09:02:15 deployed ghcr.io/faiaz111/devops-task:1.0.1
+Result: Success
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.1"}
+
+=== a chosen version: 1.0.6
+success 39 s https://github.com/faiaz111/devops-task/actions/runs/49250041062
+09:03:09 stopping ghcr.io/faiaz111/devops-task:1.0.1
+09:03:09 starting ghcr.io/faiaz111/devops-task@sha256:ba42c0bc9482d8bee76b326d2e6948f7a8c397e634c8e36210060733f6af2c7e
+09:03:11 deployed ghcr.io/faiaz111/devops-task@sha256:ba42c0bc9482d8bee76b326d2e6948f7a8c397e634c8e36210060733f6af2c7e
+Result: Success
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.6"}
+
+=== automatic rollback: an image for the wrong CPU, sent straight to the SSM document
+ghcr.io/faiaz111/devops-task@sha256:c59c5da95a22ebb9c3c0e4d790b9caaac01a6f85b42177d0d69d8f668902ba38
+Failed	09:03:44 pulling ghcr.io/faiaz111/devops-task@sha256:c59c5da95a22ebb9c3c0e4d790b9caaac01a6f85b42177d0d69d8f668902ba38
+09:03:50 stopping ghcr.io/faiaz111/devops-task@sha256:ba42c0bc9482d8bee76b326d2e6948f7a8c397e634c8e36210060733f6af2c7e
+09:03:50 starting ghcr.io/faiaz111/devops-task@sha256:c59c5da95a22ebb9c3c0e4d790b9caaac01a6f85b42177d0d69d8f668902ba38
+09:03:52 the container keeps crashing
+09:03:52 last log lines of the failed container:
+exec /usr/local/bin/python: exec format error
+exec /usr/local/bin/python: exec format error
+exec /usr/local/bin/python: exec format error
+	WARNING: The requested image's platform (linux/amd64) does not match the detected host platform (linux/arm64/v8) and no specific platform was requested
+09:03:54 ERROR: deployment failed. Rolled back to ghcr.io/faiaz111/devops-task@sha256:ba42c0bc9482d8bee76b326d2e6948f7a8c397e634c8e36210060733f6af2c7e
+failed to run commands: exit status 1
+{"message":"Hello from DevOps Task!","status":"running","version":"1.0.6"}
+{"status":"healthy"}
+
+=== the SSM document refuses other images
+aws: [ERROR]: An error occurred (InvalidParameters) when calling the SendCommand operation: Parameters provided in document are invalid or not supported.
