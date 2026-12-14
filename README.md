@@ -504,4 +504,4 @@ I left out the Ansible bonus on purpose: the server is created from user data an
 
 ## Use of AI tools
 
-I used an AI coding assistant extensively: it wrote most of the code, configuration and documentation in this repository, and ran the tests described here, from the requirements of the task. The results quoted on this page come from real runs, and the limits of the testing are listed [above](#what-was-tested-and-what-was-not).
+I used Claude Code to speed up the solution development and to create the first drafts. I then reviewed and verified them and made necessary changes where needed. The results quoted on this page come from real runs, and the limits of the testing are listed [above](#what-was-tested-and-what-was-not).
