@@ -17,7 +17,7 @@ grep GRAFANA_ADMIN_PASSWORD .env   # log in at http://localhost:3000 as admin
 | App | Python 3.14, FastAPI. `/`, `/health`, `/metrics` |
 | Image | `ghcr.io/faiaz111/devops-task`, amd64 and arm64. **29.6 MB compressed, 98 MB on disk**, 0 known vulnerabilities when it was built |
 | Pipeline | [Workflow runs](https://github.com/faiaz111/devops-task/actions) |
-| Not done yet | The Terraform code has been applied to an AWS emulator only, not to a real account. [Details](#what-was-tested-and-what-was-not) |
+| AWS | Staging was created with Terraform and deployed by the pipeline on a real account: [log](docs/evidence/aws-staging.txt). Production was only planned. [Details](#what-was-tested-and-what-was-not) |
 
 **Contents:** [Architecture](#architecture) · [Run it locally](#run-it-locally) · [Tests](#tests) · [Observability](#observability) · [Pipeline](#cicd-pipeline) · [AWS](#aws-with-terraform) · [Kubernetes](#kubernetes) · [Health script](#server-health-script) · [Design decisions](#design-decisions) · [Deployment and rollback](#deployment-and-rollback-strategy) · [Security](#security-considerations) · [Cost](#monthly-aws-cost) · [Improvements](#what-i-would-improve-with-more-time) · [AI tools](#use-of-ai-tools)
 
@@ -248,7 +248,7 @@ export TF_VAR_initial_image_tag=1.0.1
 terraform init -reconfigure -backend-config=envs/staging.s3.tfbackend -backend-config="bucket=$BUCKET"
 terraform plan  -var-file=envs/staging.tfvars -out=staging.tfplan
 terraform apply staging.tfplan
-curl "$(terraform output -raw app_url)/health"       # the first boot takes about two minutes
+curl "$(terraform output -raw app_url)/health"       # the first boot takes one to two minutes
 
 # 3. Connect the pipeline
 terraform output -raw github_setup_commands          # run the commands that this prints
@@ -267,10 +267,14 @@ The server has no SSH. For a shell: `aws ssm start-session --target <instance id
 | | Tested how |
 |---|---|
 | Configuration, security rules | `terraform test` and Trivy, in CI |
-| Plan and apply of the bootstrap, staging and production, and the state lock | Against [moto](https://github.com/getmoto/moto), a local AWS emulator: [log](docs/evidence/terraform-emulator.txt), [full plan for production](docs/evidence/terraform-plan-production.txt) |
-| Deployment, automatic and manual rollback | `deploy.sh` with real containers, in CI: [test](tests/test_deploy.sh) |
+| Bootstrap and staging: apply, first boot, SSM, logs, permissions | On a **real AWS account**: [log](docs/evidence/aws-staging.txt), [plan](docs/evidence/aws-staging-plan.txt) |
+| Deployment by the pipeline, manual rollback, a chosen version | On the real staging server: [deployment](https://github.com/faiaz111/devops-task/actions/runs/49249033514), [rollback](https://github.com/faiaz111/devops-task/actions/runs/49249923251) |
+| Automatic rollback | On the real staging server, with an image for the wrong CPU that was sent to the SSM document by hand. Also in CI, with real containers: [test](tests/test_deploy.sh) |
 | Build, scan, signature, publishing | Real runs: [Release workflow](https://github.com/faiaz111/devops-task/actions/workflows/release.yml) |
-| **Not tested: a real AWS account** | An emulator does not boot the server. First boot, SSM, the IAM permissions in practice, and the AWS steps of `deploy.yml` have not run yet |
+| Production | Plan and apply against [moto](https://github.com/getmoto/moto), a local AWS emulator, only: [log](docs/evidence/terraform-emulator.txt), [plan](docs/evidence/terraform-plan-production.txt) |
+| **Not tested** | The rollback that the pipeline starts when a version is healthy on the server but cannot be reached from outside |
+
+The staging server does not run permanently, to save money.
 
 ## Kubernetes
 
@@ -440,14 +444,14 @@ Having no shell makes an attack harder, and I would choose distroless for a Go p
 | Situation | What to do | Time |
 |---|---|---|
 | The new version does not become healthy | Nothing: `deploy.sh` starts the previous container again, and the pipeline fails visibly | Seconds after a crash, at most 60 s |
-| Healthy on the server, but not from outside | Nothing: the pipeline deploys the previous image | About a minute |
-| A bug is found later | `gh workflow run deploy.yml -f environment=production -f version=previous` | About a minute |
-| Go back further | The same with `-f version=1.0.12` | About a minute |
+| Healthy on the server, but not from outside | Nothing: the pipeline deploys the previous image | Not measured |
+| A bug is found later | `gh workflow run deploy.yml -f environment=production -f version=previous` | 23 s when measured |
+| Go back further | The same with `-f version=1.0.12` | 39 s when measured |
 | Kubernetes | `kubectl rollout undo deployment/hello-devops`, or `helm rollback hello` | Seconds |
 
 Afterwards, revert the change in Git. Otherwise, the next release brings the bug back.
 
-**Known limit:** with one server, a deployment interrupts the service for one or two seconds, while the port moves from the old to the new container. Kubernetes, or two servers behind a load balancer, avoids that.
+**Known limit:** with one server, a deployment interrupts the service for about two seconds (measured from outside), while the port moves from the old to the new container. Kubernetes, or two servers behind a load balancer, avoids that.
 
 ## Security considerations
 
@@ -489,13 +493,12 @@ EKS would add 73 USD for the control plane before the first node. A one-year sav
 
 ## What I would improve with more time
 
-1. **Apply it to a real AWS account**, and add the logs of a real deployment and rollback to this page.
-2. HTTPS with a domain, a load balancer and ACM, and then two servers for updates without interruption.
-3. `terraform plan` as a comment on pull requests, with a read-only role.
-4. Service level objectives, with alerts on how fast the error budget is used instead of fixed thresholds.
-5. Monitoring for the EC2 server as well. At the moment, it has logs and the health script, but no metrics or alerts.
-6. A proxy in front of the Docker socket for Alloy.
-7. A load test, to choose CPU and memory limits from measurements.
+1. HTTPS with a domain, a load balancer and ACM, and then two servers for updates without interruption.
+2. `terraform plan` as a comment on pull requests, with a read-only role.
+3. Service level objectives, with alerts on how fast the error budget is used instead of fixed thresholds.
+4. Monitoring for the EC2 server as well. At the moment, it has logs and the health script, but no metrics or alerts.
+5. A proxy in front of the Docker socket for Alloy.
+6. A load test, to choose CPU and memory limits from measurements.
 
 I left out the Ansible bonus on purpose: the server is created from user data and replaced when that changes, so nothing would be configured on it afterwards.
 
