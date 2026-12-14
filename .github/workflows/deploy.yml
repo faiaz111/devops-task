@@ -58,8 +58,10 @@ jobs:
       - name: Log in to AWS with a short-lived token
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          # A secret only because it contains the account number, and these logs are public.
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
 
       - name: Find the instance
         run: |

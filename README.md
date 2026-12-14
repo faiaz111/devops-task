@@ -217,12 +217,13 @@ cosign verify ghcr.io/faiaz111/devops-task:1.0.1 \
 
 ### Secrets and variables
 
-**No secrets need to be configured.** The registry login uses the token that GitHub creates for each run. AWS access uses OIDC: GitHub proves which repository and environment a job belongs to, and AWS returns credentials that are valid for one hour.
+**No keys or passwords need to be configured.** The registry login uses the token that GitHub creates for each run. AWS access uses OIDC: GitHub proves which repository and environment a job belongs to, and AWS returns credentials that are valid for one hour.
 
 | Name | Where | Value |
 |---|---|---|
 | `DEPLOY_ENVIRONMENTS` | Repository variable | `staging`, `production` or `staging,production`. Empty: publish only, do not deploy |
-| `AWS_ROLE_ARN`, `AWS_REGION` | Variable of each GitHub environment | Terraform prints the commands that set them |
+| `AWS_REGION` | Variable of each GitHub environment | Terraform prints the commands that set both |
+| `AWS_ROLE_ARN` | Secret of each GitHub environment | Not usable on its own. It is a secret because it contains the account number, and the logs of a public repository are public |
 
 ## AWS with Terraform
 

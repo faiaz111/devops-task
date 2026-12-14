@@ -14,7 +14,7 @@ output "github_setup_commands" {
   description = "Connects the pipeline to this environment."
   value       = <<-EOT
     gh api -X PUT repos/faiaz111/devops-task/environments/${var.environment}
-    gh variable set AWS_ROLE_ARN --env ${var.environment} --body "${aws_iam_role.deploy.arn}"
+    gh secret set AWS_ROLE_ARN --env ${var.environment} --body "${aws_iam_role.deploy.arn}"
     gh variable set AWS_REGION --env ${var.environment} --body "${var.region}"
   EOT
 }
