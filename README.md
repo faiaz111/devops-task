@@ -17,7 +17,7 @@ grep GRAFANA_ADMIN_PASSWORD .env   # log in at http://localhost:3000 as admin
 | App | Python 3.14, FastAPI. `/`, `/health`, `/metrics` |
 | Image | `ghcr.io/faiaz111/devops-task`, amd64 and arm64. **29.6 MB compressed, 98 MB on disk**, 0 known vulnerabilities when it was built |
 | Pipeline | [Workflow runs](https://github.com/faiaz111/devops-task/actions) |
-| AWS | Staging was created with Terraform and deployed by the pipeline on a real account: [log](docs/evidence/aws-staging.txt). Production was only planned. [Details](#what-was-tested-and-what-was-not) |
+| AWS | Staging was created with Terraform and deployed by the pipeline on a real account: [log](docs/evidence/aws-staging.txt). Production uses the same code with larger settings and was not applied. [Details](#what-was-tested-and-what-was-not) |
 
 **Contents:** [Architecture](#architecture) · [Run it locally](#run-it-locally) · [Tests](#tests) · [Observability](#observability) · [Pipeline](#cicd-pipeline) · [AWS](#aws-with-terraform) · [Kubernetes](#kubernetes) · [Health script](#server-health-script) · [Design decisions](#design-decisions) · [Deployment and rollback](#deployment-and-rollback-strategy) · [Security](#security-considerations) · [Cost](#monthly-aws-cost) · [Improvements](#what-i-would-improve-with-more-time) · [AI tools](#use-of-ai-tools)
 
@@ -271,7 +271,7 @@ The server has no SSH. For a shell: `aws ssm start-session --target <instance id
 | Deployment by the pipeline, manual rollback, a chosen version | On the real staging server: [deployment](https://github.com/faiaz111/devops-task/actions/runs/49249033514), [rollback](https://github.com/faiaz111/devops-task/actions/runs/49249923251) |
 | Automatic rollback | On the real staging server, with an image for the wrong CPU that was sent to the SSM document by hand. Also in CI, with real containers: [test](tests/test_deploy.sh) |
 | Build, scan, signature, publishing | Real runs: [Release workflow](https://github.com/faiaz111/devops-task/actions/workflows/release.yml) |
-| Production | Plan and apply against [moto](https://github.com/getmoto/moto), a local AWS emulator, only: [log](docs/evidence/terraform-emulator.txt), [plan](docs/evidence/terraform-plan-production.txt) |
+| Production | The same Terraform code as staging, with its own [settings](terraform/envs/production.tfvars). In CI, `terraform test` checks that it gets its own log group and 30-day retention. It was not applied to a real account |
 | **Not tested** | The rollback that the pipeline starts when a version is healthy on the server but cannot be reached from outside |
 
 The staging server does not run permanently, to save money.
