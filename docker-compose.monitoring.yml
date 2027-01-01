@@ -73,7 +73,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   alloy:
-    image: grafana/alloy:v1.22.1
+    image: grafana/alloy:v1.23.0
     command: run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/data /etc/alloy/config.alloy
     volumes:
       - ./monitoring/alloy:/etc/alloy:ro
@@ -129,7 +129,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   cadvisor:
-    image: ghcr.io/google/cadvisor:0.61.1
+    image: ghcr.io/google/cadvisor:v0.62.0
     command:
       - --docker_only=true
       - --housekeeping_interval=10s
@@ -147,7 +147,7 @@ services:
     security_opt: ["no-new-privileges:true"]
 
   grafana:
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     ports:
       - "127.0.0.1:${GRAFANA_HOST_PORT:-3000}:3000"
     environment:
